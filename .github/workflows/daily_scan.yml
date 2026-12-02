@@ -2,8 +2,8 @@ name: Nightly Screener Pipeline
 
 on:
   schedule:
-    # Taipei 19:00 = UTC 11:00 (weekdays only)
-    - cron: '0 11 * * 1-5'
+    # Taipei 08:17 = UTC 00:17 (weekdays only)
+    - cron: '17 0 * * 1-5'
   workflow_dispatch:
     inputs:
       limit:
