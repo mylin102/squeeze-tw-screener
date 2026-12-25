@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 from jinja2 import Environment, PackageLoader, FileSystemLoader
 
+from squeeze.engine.ranker import is_priority_eligible, priority_sort_key
+
 
 class ReportExporter:
     """
@@ -142,7 +144,8 @@ class ReportExporter:
         top_buys = sorted(buy_results, key=lambda x: float(x.get('momentum') or 0), reverse=True)[:10]
         top_sells = sorted(sell_results, key=lambda x: float(x.get('momentum') or 0), reverse=False)[:10]
         extra_sections = extra_sections or {}
-        top_priority = sorted(extra_sections.get("priority", []), key=lambda x: (float(x.get('composite_score') or 0), float(x.get('momentum') or 0)), reverse=True)[:10]
+        eligible_priority = [r for r in extra_sections.get("priority", []) if is_priority_eligible(r)]
+        top_priority = sorted(eligible_priority, key=priority_sort_key, reverse=True)[:10]
         top_houyi = sorted(extra_sections.get("houyi", []), key=lambda x: float(x.get('rally_pct') or 0), reverse=True)[:10]
         top_whale = sorted(extra_sections.get("whale", []), key=lambda x: float(x.get('weekly_momentum') or 0), reverse=True)[:10]
         render_data = {
@@ -153,9 +156,9 @@ class ReportExporter:
             "sell_results": [self._format_result(r) for r in top_sells],
             "sell_count": len(sell_results),
             "tracking_buys": self._summarize_tracking_positions(tracking_buys or []),
-            "tracking_sells": tracking_sells or [],
+            "tracking_sells": self._summarize_tracking_positions(tracking_sells or []),
             "priority_results": [self._format_result(r) for r in top_priority],
-            "priority_count": len(extra_sections.get("priority", [])),
+            "priority_count": len(eligible_priority),
             "houyi_results": [self._format_result(r) for r in top_houyi],
             "houyi_count": len(extra_sections.get("houyi", [])),
             "whale_results": [self._format_result(r) for r in top_whale],
@@ -181,7 +184,8 @@ class ReportExporter:
         top_sells = sorted(sell_results, key=lambda x: float(x.get('momentum') or 0), reverse=False)[:10]
         
         extra_sections = extra_sections or {}
-        top_priority = sorted(extra_sections.get("priority", []), key=lambda x: (float(x.get('composite_score') or 0), float(x.get('momentum') or 0)), reverse=True)[:10]
+        eligible_priority = [r for r in extra_sections.get("priority", []) if is_priority_eligible(r)]
+        top_priority = sorted(eligible_priority, key=priority_sort_key, reverse=True)[:10]
         top_houyi = sorted(extra_sections.get("houyi", []), key=lambda x: float(x.get('rally_pct') or 0), reverse=True)[:10]
         top_whale = sorted(extra_sections.get("whale", []), key=lambda x: float(x.get('weekly_momentum') or 0), reverse=True)[:10]
         render_data = {
@@ -192,9 +196,9 @@ class ReportExporter:
             "sell_results": [self._format_result(r) for r in top_sells],
             "sell_count": len(sell_results),
             "tracking_buys": self._summarize_tracking_positions(tracking_buys or []),
-            "tracking_sells": tracking_sells or [],
+            "tracking_sells": self._summarize_tracking_positions(tracking_sells or []),
             "priority_results": [self._format_result(r) for r in top_priority],
-            "priority_count": len(extra_sections.get("priority", [])),
+            "priority_count": len(eligible_priority),
             "houyi_results": [self._format_result(r) for r in top_houyi],
             "houyi_count": len(extra_sections.get("houyi", [])),
             "whale_results": [self._format_result(r) for r in top_whale],
@@ -221,18 +225,34 @@ class ReportExporter:
             latest = dict(ordered_rows[0])
             entry_prices = [float(item["entry_price"]) for item in ordered_rows if item.get("entry_price") is not None]
             latest["entries"] = len(ordered_rows)
-            latest["avg_entry_price"] = (sum(entry_prices) / len(entry_prices)) if entry_prices else latest.get("entry_price")
+            avg_entry = (sum(entry_prices) / len(entry_prices)) if entry_prices else latest.get("entry_price")
+            latest["avg_entry_price"] = avg_entry
             latest["latest_entry_date"] = latest.get("date")
+            latest["first_entry_date"] = ordered_rows[-1].get("date")
+            latest["days_tracked"] = max(
+                (int(item.get("days_tracked") or 0) for item in ordered_rows), default=0
+            )
+            # Return must be computed from the displayed average cost.
+            # Reusing the latest row's return_pct (based on the latest entry
+            # price only) made count>=2 rows fail to recalculate.
+            current_price = latest.get("current_price")
+            if avg_entry and current_price:
+                return_pct = (float(current_price) - float(avg_entry)) / float(avg_entry) * 100
+                latest["return_pct"] = return_pct
+                latest["strategy_return_pct"] = -return_pct if latest.get("type") == "sell" else return_pct
             stop_loss_messages = [str(item.get("stop_loss_message")) for item in ordered_rows if item.get("stop_loss_message")]
             latest["stop_loss_triggered"] = bool(stop_loss_messages)
             latest["stop_loss_message"] = stop_loss_messages[0] if stop_loss_messages else ""
             summaries.append(latest)
 
-        return sorted(
+        summaries = sorted(
             summaries,
             key=lambda item: (item.get("latest_entry_date") or "", item.get("ticker") or ""),
             reverse=True,
         )
+        # Cap displayed tickers after grouping so every shown ticker keeps
+        # all of its entries (and therefore its true average cost).
+        return summaries[:25]
 
     def _format_result(self, r: Dict[str, Any]) -> Dict[str, Any]:
         """Ensures common keys exist for the template."""

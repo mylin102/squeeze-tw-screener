@@ -11,7 +11,7 @@ from squeeze.report.exporter import ReportExporter
 from squeeze.report.notifier import LineNotifier, EmailNotifier
 from squeeze.report.performance import PerformanceTracker
 from squeeze.report.tracking_analysis import build_tracking_report, format_tracking_report, load_tracking_frame
-from squeeze.engine.ranker import enrich_with_scores
+from squeeze.engine.ranker import enrich_with_scores, is_priority_eligible, priority_sort_key
 
 app = typer.Typer(help="Squeeze TW Screener for Taiwan Market")
 console = Console()
@@ -320,8 +320,8 @@ def scan(
             "houyi": sorted([r for r in houyi_results if r.get("is_houyi")], key=lambda x: x.get("rally_pct", 0), reverse=True),
             "whale": sorted([r for r in whale_results if r.get("is_whale")], key=lambda x: x.get("weekly_momentum", 0), reverse=True),
             "priority": sorted(
-                [r for r in matched if r.get(score_key, 0) > 0],
-                key=lambda x: (x.get(score_key, 0), x.get("momentum", 0)),
+                [r for r in matched if is_priority_eligible(r, score_key)],
+                key=lambda x: priority_sort_key(x, score_key),
                 reverse=True,
             ),
         }
@@ -601,16 +601,16 @@ def nightly(
             "houyi": sorted([r for r in houyi_results if r.get("is_houyi")], key=lambda x: x.get("rally_pct", 0), reverse=True),
             "whale": sorted([r for r in whale_results if r.get("is_whale")], key=lambda x: x.get("weekly_momentum", 0), reverse=True),
             "priority": sorted(
-                [r for r in matched if r.get("ranking_score", 0) > 0],
-                key=lambda x: (x.get("ranking_score", 0), x.get("momentum", 0)), reverse=True,
+                [r for r in matched if is_priority_eligible(r)],
+                key=priority_sort_key, reverse=True,
             ),
         })
         console.print(f"  [green]Exported: {paths.get('markdown', 'N/A')}[/green]")
 
         # Add comment: increase chart generation limit for top priority picks from 30 to 100
         top_priority = sorted(
-            [r for r in matched if r.get("ranking_score", 0) > 0],
-            key=lambda x: (x.get("ranking_score", 0), x.get("momentum", 0)), reverse=True,
+            [r for r in matched if is_priority_eligible(r)],
+            key=priority_sort_key, reverse=True,
         )[:100]
         chart_paths = []
         docs_charts_dir = Path("docs/charts")
@@ -690,7 +690,7 @@ def nightly(
         extra_sections_data = {
             "houyi": sorted([r for r in houyi_results if r.get("is_houyi")], key=lambda x: x.get("rally_pct", 0), reverse=True) if not dry_run else [],
             "whale": sorted([r for r in whale_results if r.get("is_whale")], key=lambda x: x.get("weekly_momentum", 0), reverse=True) if not dry_run else [],
-            "priority": sorted(matched, key=lambda x: (float(x.get('ranking_score') or 0), float(x.get('momentum') or 0)), reverse=True) if not dry_run else [],
+            "priority": sorted([r for r in matched if is_priority_eligible(r)], key=priority_sort_key, reverse=True) if not dry_run else [],
         }
         html = exporter.render_html_summary(
             buy_results=today_buys if not dry_run else [],
