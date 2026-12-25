@@ -161,7 +161,8 @@ def test_render_html_summary_groups_tracking_buys_by_ticker(exporter):
     )
 
     assert html.count("<strong>2330.TW</strong>") == 1
-    assert "2026-03-27" in html
+    assert "2026-03-25" in html  # first entry date
+    assert "15.79%" in html  # (1100-950)/950, not latest-entry 10.00%
     assert ">2<" in html
     assert "950.00" in html
     assert "<strong>2317.TW</strong>" in html
@@ -198,4 +199,21 @@ def test_render_summary_groups_tracking_buys_by_ticker(exporter):
     assert content.count("**2330.TW**") == 1
     assert "平均成本" in content
     assert "停損警示" in content
-    assert "| 2026-03-27 | 2 | **2330.TW** | 台積電 | 950.00 | 1100.00 | 2 | **10.00%** | 已觸發固定停損 8.00% |" in content
+    assert "| 2026-03-25 | 2 | **2330.TW** | 台積電 | 950.00 | 1100.00 | 4 | **15.79%** | 已觸發固定停損 8.00% |" in content
+
+
+def test_priority_excludes_watch_and_sell_signals(exporter):
+    content = exporter.render_summary(
+        extra_sections={"priority": [
+            {"ticker": "2330.TW", "name": "台積電", "Signal": "買入 (動能增強)",
+             "ranking_score": 5, "momentum": 0.05, "energy": 1.0, "Close": 1000.0},
+            {"ticker": "2317.TW", "name": "鴻海", "Signal": "觀察 (跌勢收斂)",
+             "ranking_score": 6, "momentum": 0.09, "energy": 1.0, "Close": 200.0},
+            {"ticker": "2454.TW", "name": "聯發科", "Signal": "賣出 (動能轉弱)",
+             "ranking_score": 6, "momentum": 0.09, "energy": 1.0, "Close": 1300.0},
+        ]}
+    )
+    priority_section = content.split("優先")[1] if "優先" in content else content
+    assert "2330.TW" in priority_section
+    assert "2317.TW" not in priority_section
+    assert "2454.TW" not in priority_section

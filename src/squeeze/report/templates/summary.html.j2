@@ -91,7 +91,7 @@
         <table>
             <thead>
                 <tr>
-                    <th>最新進場</th>
+                    <th>首次進場</th>
                     <th>筆數</th>
                     <th>代碼</th>
                     <th>名稱</th>
@@ -105,7 +105,7 @@
             <tbody>
                 {% for perf in tracking_buys %}
                 <tr>
-                    <td>{{ perf.latest_entry_date }}</td>
+                    <td>{{ perf.first_entry_date }}</td>
                     <td>{{ perf.entries }}</td>
                     <td><strong>{{ perf.ticker }}</strong></td>
                     <td>{{ perf.name }}</td>

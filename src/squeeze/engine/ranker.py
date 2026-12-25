@@ -41,6 +41,35 @@ def _signal_score(signal: str) -> int:
     return 0
 
 # ---------------------------------------------------------------------------
+# Priority (Top 10) eligibility
+# ---------------------------------------------------------------------------
+
+# Signals that may appear in the priority buy list. Watch/weakening/sell
+# signals are tracked elsewhere and must not contaminate the buy list.
+BUY_SIGNALS = ("強烈買入 (爆發)", "買入 (動能增強)")
+
+
+def is_priority_eligible(result: Dict[str, Any], score_key: str = "ranking_score") -> bool:
+    """True when a result may enter the priority buy list."""
+    if result.get("Signal") not in BUY_SIGNALS:
+        return False
+    try:
+        return float(result.get(score_key) or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def priority_sort_key(result: Dict[str, Any], score_key: str = "ranking_score"):
+    """Sort key for the priority list: score first, momentum tie-break."""
+    def _num(value):
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    return (_num(result.get(score_key)), _num(result.get("momentum")))
+
+
+# ---------------------------------------------------------------------------
 # RS component score (0-3), three orthogonal dimensions
 # ---------------------------------------------------------------------------
 

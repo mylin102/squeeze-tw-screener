@@ -333,9 +333,21 @@ class PerformanceTracker:
 
         context = market_context.copy() if market_context else self._infer_market_context()
 
-        # Sort and take top 10
+        # Sort and take top 10. Buys follow the reported priority ordering
+        # (ranking score first) so tracked names match the Top 10 list;
+        # momentum-only selection tracked a different set of names.
+        def _num(value):
+            try:
+                return float(value or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
         if rec_type == 'buy':
-            sorted_results = sorted(results, key=lambda x: x.get('momentum', 0), reverse=True)[:10]
+            sorted_results = sorted(
+                results,
+                key=lambda x: (_num(x.get('ranking_score', x.get('composite_score'))), _num(x.get('momentum'))),
+                reverse=True,
+            )[:10]
         else:
             sorted_results = sorted(results, key=lambda x: x.get('momentum', 0), reverse=False)[:10]
 
@@ -430,17 +442,13 @@ class PerformanceTracker:
             keep='last',
         )
         df_combined['date_dt'] = pd.to_datetime(df_combined['date'], errors='coerce')
-        active = df_combined[df_combined['status'] == 'tracking'].sort_values(
-            by=['date_dt', 'ticker'],
-            ascending=[False, True],
-        )
-        completed = df_combined[df_combined['status'] != 'tracking']
-        active = active.head(25)
-        df_combined = pd.concat([active, completed], ignore_index=True)
+        # Keep every active row: truncating to the newest 25 deleted older
+        # entries of a ticker and silently reset its average-cost baseline.
+        df_combined = df_combined.sort_values(by=['date_dt', 'ticker'], ascending=[False, True])
         df_combined = df_combined.sort_values(by=['date_dt', 'ticker'], ascending=[False, True]).drop(columns=['date_dt'])
         df_combined = normalize_tracking_df(df_combined)
         df_combined.to_csv(self.db_path, index=False)
-        logger.info(f"Recorded {len(new_records)} {rec_type} signals (Active list limited to 25)")
+        logger.info(f"Recorded {len(new_records)} {rec_type} signals")
 
     def update_daily_performance(self) -> List[Dict[str, Any]]:
         """
@@ -604,7 +612,7 @@ class PerformanceTracker:
             else:
                 return []
 
-        active = df[mask].sort_values(by='date', ascending=False).head(25)
+        active = df[mask].sort_values(by='date', ascending=False)
         return active.to_dict('records')
 
     def _build_stop_loss_message(self, row: pd.Series, ticker_history: pd.DataFrame) -> Optional[str]:

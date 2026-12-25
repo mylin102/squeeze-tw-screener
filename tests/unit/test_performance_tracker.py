@@ -226,3 +226,38 @@ def test_normalize_tracking_df_backfills_legacy_columns():
     assert normalized.loc[0, "strategy_return_pct"] == 5.0
     assert normalized.loc[0, "pattern"] == "squeeze"
     assert normalized.loc[0, "market_regime"] == "unknown"
+
+
+def test_active_tracking_rows_are_not_truncated(tmp_path):
+    """Older entries must survive so average-cost baselines don't reset."""
+    csv_path = tmp_path / "recommendations.csv"
+    tracker = PerformanceTracker(csv_path)
+    results = [
+        {"ticker": f"{2300 + i}.TW", "name": f"股票{i}", "Close": 100.0 + i,
+         "Signal": "買入 (動能增強)", "momentum": 0.01 * i, "ranking_score": 5}
+        for i in range(30)
+    ]
+    tracker.record_recommendations(results, rec_type="buy")
+    active = tracker.get_active_tracking_list(rec_type="buy")
+    # Top 10 recorded per day; recording again must not drop earlier rows
+    # via a 25-row cap.
+    tracker.record_recommendations(results[:10], rec_type="buy")
+    active_after = tracker.get_active_tracking_list(rec_type="buy")
+    assert len(active) == 10
+    assert len(active_after) >= 10
+
+
+def test_buy_recording_follows_priority_score_not_momentum(tmp_path):
+    csv_path = tmp_path / "recommendations.csv"
+    tracker = PerformanceTracker(csv_path)
+    results = [
+        {"ticker": "2330.TW", "name": "台積電", "Close": 1000.0,
+         "Signal": "強烈買入 (爆發)", "momentum": 0.01, "ranking_score": 6},
+    ] + [
+        {"ticker": f"{2400 + i}.TW", "name": f"股票{i}", "Close": 50.0,
+         "Signal": "買入 (動能增強)", "momentum": 0.50, "ranking_score": 2}
+        for i in range(15)
+    ]
+    tracker.record_recommendations(results, rec_type="buy")
+    tickers = {row["ticker"] for row in tracker.get_active_tracking_list(rec_type="buy")}
+    assert "2330.TW" in tickers

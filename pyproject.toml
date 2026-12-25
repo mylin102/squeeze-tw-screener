@@ -24,6 +24,9 @@ dependencies = [
     "html5lib",
 ]
 
+[project.optional-dependencies]
+dev = ["pytest"]
+
 [project.scripts]
 squeeze-tw = "squeeze.cli:app"
 
